@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""reklam: Meta reklam sisteminin yerel hesap ve denetim aracı. Ağa çıkmaz.
+
+  reklam yeni "<Müşteri Adı>"            müşteri klasörü açar
+  reklam durum [müşteri]                 neyin hazır, neyin eksik olduğunu gösterir
+  reklam fark <müşteri>                  son iki rakip taramasını karşılaştırır
+  reklam metrik <veri.csv|veri.json>     reklam sonuçlarını hesaplar
+  reklam plan-kontrol <müşteri> <plan>   kampanya planını denetler (GEÇTİ/KALDI)
+
+Veri klasörü: $REKLAM_VERI, yoksa ~/Documents/reklam-musterileri
+"""
+import argparse
+import csv
+import json
+import os
+import re
+import shutil
+import statistics
+import sys
+import unicodedata
+from datetime import date
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+HEDEFLER = {
+    "OUTCOME_AWARENESS": "REACH IMPRESSIONS AD_RECALL_LIFT THRUPLAY",
+    "OUTCOME_TRAFFIC": "LINK_CLICKS LANDING_PAGE_VIEWS OFFSITE_CONVERSIONS IMPRESSIONS REACH CONVERSATIONS "
+                       "THRUPLAY VISIT_INSTAGRAM_PROFILE PROFILE_VISIT QUALITY_CALL",
+    "OUTCOME_ENGAGEMENT": "THRUPLAY POST_ENGAGEMENT EVENT_RESPONSES PAGE_LIKES IMPRESSIONS REACH VIDEO_VIEWS "
+                          "LINK_CLICKS CONVERSATIONS OFFSITE_CONVERSIONS LANDING_PAGE_VIEWS QUALITY_CALL",
+    "OUTCOME_LEADS": "OFFSITE_CONVERSIONS LEAD_GENERATION QUALITY_LEAD LANDING_PAGE_VIEWS LINK_CLICKS "
+                     "IMPRESSIONS REACH VALUE CONVERSATIONS QUALITY_CALL",
+    "OUTCOME_SALES": "OFFSITE_CONVERSIONS VALUE LANDING_PAGE_VIEWS IMPRESSIONS POST_ENGAGEMENT REACH "
+                     "LINK_CLICKS CONVERSATIONS",
+    "OUTCOME_APP_PROMOTION": "APP_INSTALLS OFFSITE_CONVERSIONS IMPRESSIONS LINK_CLICKS REACH VALUE VIDEO_VIEWS",
+}
+PIKSEL_ISTER = {"OFFSITE_CONVERSIONS", "LANDING_PAGE_VIEWS", "VALUE"}
+VAAT = re.compile(r"garanti|%\s*100|yüzde yüz|kesin sonuç|kesin çözüm|en ucuz|en iyi", re.I)
+
+
+class Hata(Exception):
+    pass
+
+
+def veri_kok():
+    k = Path(os.environ.get("REKLAM_VERI") or "~/Documents/reklam-musterileri").expanduser().resolve()
+    if k == REPO or (REPO in k.parents and k != REPO / "ornek"):
+        raise Hata("Müşteri verisi reponun içinde tutulamaz. REKLAM_VERI'yi başka klasöre yönlendir.")
+    return k
+
+
+def kucuk(s):
+    return str(s).replace("I", "ı").replace("İ", "i").lower()
+
+
+def kisa_ad(ad):
+    s = ad.replace("ı", "i").replace("İ", "i").lower()
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    if not s:
+        raise Hata("Müşteri adında harf ya da rakam olmalı.")
+    return s
+
+
+def klasor(ad):
+    k = veri_kok() / kisa_ad(ad)
+    if not k.is_dir():
+        raise Hata(f"Müşteri yok: {k.name}. Önce: reklam yeni \"{ad}\"")
+    return k
+
+
+def oku(yol):
+    try:
+        return json.loads(Path(yol).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise Hata(f"Dosya yok: {yol}")
+    except ValueError as e:
+        raise Hata(f"{yol} okunamadı, JSON bozuk: {e}")
+
+
+def gun(s, yer):
+    try:
+        return date.fromisoformat(str(s)[:10])
+    except ValueError:
+        raise Hata(f"{yer}: tarih YYYY-AA-GG olmalı, gelen: {s!r}")
+
+
+# ---------- yeni / durum ----------
+
+def yeni(a):
+    k = veri_kok() / kisa_ad(a.ad)
+    if k.exists():
+        raise Hata(f"Zaten var, dokunulmadı: {k}")
+    for alt in ("rakip", "analiz", "kampanya", "rapor"):
+        (k / alt).mkdir(parents=True)
+    kart = oku(REPO / "sablonlar/musteri.json")
+    kart["ad"] = a.ad
+    (k / "musteri.json").write_text(json.dumps(kart, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    shutil.copy(REPO / "sablonlar/plan.json", k / "kampanya/sablon.json")
+    shutil.copy(REPO / "sablonlar/rapor.md", k / "rapor/sablon.md")
+    print(f"Açıldı: {k}\nSıradaki: musteri.json dosyasını doldur.")
+
+
+def kart_eksikleri(kart):
+    e = [ad for ad in ("is_sonucu", "bolge", "ulke", "para_birimi", "teklif") if not kart.get(ad)]
+    if not (kart.get("aylik_butce") or 0) > 0:
+        e.append("aylik_butce")
+    if not kart.get("rakipler"):
+        e.append("rakipler")
+    return e
+
+
+def taramalar(k):
+    return sorted(p for p in (k / "rakip").glob("*.json") if re.fullmatch(r"\d{4}-\d\d-\d\d", p.stem))
+
+
+def durum(a):
+    if not a.musteri:
+        kok = veri_kok()
+        liste = sorted(p.parent.name for p in kok.glob("*/musteri.json")) if kok.is_dir() else []
+        print("\n".join(liste) if liste else f"Müşteri yok ({kok})")
+        return
+    k = klasor(a.musteri)
+    kart = oku(k / "musteri.json")
+    eks = kart_eksikleri(kart)
+    t = taramalar(k)
+    son = lambda alt, uz: sorted(p.name for p in (k / alt).glob(uz) if p.stem != "sablon")
+    print(f"{kart['ad']}  ({k})")
+    print("  kart      ", "tamam" if not eks else "eksik: " + ", ".join(eks))
+    print("  rakip     ", f"{len(t)} tarama, son {t[-1].stem}" if t else "yok")
+    print("  kitle     ", "var" if (k / "kitle.md").exists() else "yok")
+    for ad, uz in (("analiz", "*.md"), ("kampanya", "*.json"), ("rapor", "*.md")):
+        d = son(ad, uz)
+        print(f"  {ad:<10}", f"{len(d)} dosya, son {d[-1]}" if d else "yok")
+
+
+# ---------- fark ----------
+
+def tarama_oku(yol):
+    v = oku(yol)
+    sayfalar = {}
+    for s in v.get("sayfalar", []):
+        kimlik = str(s.get("page_id") or s.get("ad") or "")
+        if not kimlik:
+            raise Hata(f"{yol}: page_id ve adı olmayan sayfa var")
+        if kimlik in sayfalar:
+            raise Hata(f"{yol}: sayfa iki kez yazılmış: {kimlik}")
+        rek = {}
+        for r in s.get("reklamlar", []):
+            if not r.get("id"):
+                raise Hata(f"{yol}: {s.get('ad')} içinde id'si olmayan reklam var")
+            rek[str(r["id"])] = r
+        sayfalar[kimlik] = {"ad": s.get("ad") or kimlik, "tam": s.get("tam_liste") is True, "rek": rek}
+    return {"tarih": gun(v.get("tarih"), yol), "ulke": v.get("ulke"), "sayfalar": sayfalar}
+
+
+def fark_hesapla(eski, yeni_):
+    """Kaybolan ancak iki listede de sayfanın tamamı alındıysa söylenir."""
+    if eski["ulke"] != yeni_["ulke"]:
+        raise Hata(f"Ülkeler farklı ({eski['ulke']} / {yeni_['ulke']}); karşılaştırma yanıltır.")
+    cikti = []
+    for kimlik, s in yeni_["sayfalar"].items():
+        e = eski["sayfalar"].get(kimlik)
+        yas = {i: (yeni_["tarih"] - gun(r["baslangic"], i)).days if r.get("baslangic") else None
+               for i, r in s["rek"].items()}
+        o = {"ad": s["ad"], "toplam": len(s["rek"]), "yas": yas, "rek": s["rek"], "tam": s["tam"], "ilk": e is None}
+        if e:
+            o["yeni"] = [i for i in s["rek"] if i not in e["rek"]]
+            o["suren"] = [i for i in s["rek"] if i in e["rek"]]
+            o["kaybolan"] = [i for i in e["rek"] if i not in s["rek"]]
+            o["yeni_kesin"], o["kaybolan_kesin"] = e["tam"], s["tam"]
+            o["eski_rek"] = e["rek"]
+        cikti.append(o)
+    dusen = [e["ad"] for i, e in eski["sayfalar"].items() if i not in yeni_["sayfalar"]]
+    return cikti, dusen
+
+
+def fark(a):
+    t = taramalar(klasor(a.musteri))
+    if len(t) < 2:
+        raise Hata(f"Karşılaştırma için iki tarama gerekir, {len(t)} var.")
+    eski, yn = tarama_oku(t[-2]), tarama_oku(t[-1])
+    sonuc, dusen = fark_hesapla(eski, yn)
+    print(f"# Rakip farkı: {eski['tarih']} → {yn['tarih']} ({yn['ulke']})\n")
+    print("| Sayfa | Etkin | Yeni | Süren | Kaybolan | En uzun (gün) |\n|---|---|---|---|---|---|")
+    for o in sonuc:
+        yas = max((y for y in o["yas"].values() if y is not None), default="?")
+        if o["ilk"]:
+            print(f"| {o['ad']} | {o['toplam']} | ilk tarama | – | – | {yas} |")
+            continue
+        kay = len(o["kaybolan"]) if o["kaybolan_kesin"] else (f"{len(o['kaybolan'])}?" if o["kaybolan"] else 0)
+        yen = len(o["yeni"]) if o["yeni_kesin"] else (f"{len(o['yeni'])}?" if o["yeni"] else 0)
+        art = "" if o["tam"] else "+"
+        print(f"| {o['ad']} | {o['toplam']}{art} | {yen} | {len(o['suren'])} | {kay} | {yas} |")
+    ayr = lambda r: " · ".join(str(r[x]) for x in ("bicim", "aci", "kanca", "teklif") if r.get(x)) or "ayrıntı yok"
+    for o in sonuc:
+        for etiket in ("yeni", "kaybolan"):
+            for i in o.get(etiket, []):
+                r = o["rek"].get(i) or o["eski_rek"][i]
+                print(f"\n- **{o['ad']}** {etiket}: {ayr(r)} (`{i}`)", end="")
+    print()
+    if dusen:
+        print(f"\nBu taramada bakılmayan sayfalar: {', '.join(dusen)}")
+    if any(not o["ilk"] and not (o["yeni_kesin"] and o["kaybolan_kesin"]) for o in sonuc):
+        print("\n`?`: liste eksik alındığı için kesin değil. `+`: daha fazla reklam olabilir.")
+    print("\nUzun süre yayında kalmak başarı kanıtı değildir.")
+
+
+# ---------- metrik ----------
+
+SUTUN = {
+    "ad": ["ad name", "reklam adı", "ad set name", "reklam seti adı", "campaign name", "kampanya adı", "name", "ad"],
+    "harcama": ["amount spent", "harcanan tutar", "amount_spent", "spend", "harcama"],
+    "gosterim": ["impressions", "gösterim"],
+    "erisim": ["reach", "erişim"],
+    "tik": ["link clicks", "bağlantı tıklamaları", "actions:link_click", "bağlantı tıklaması"],
+    "sonuc": ["results", "sonuçlar", "sonuç"],
+}
+
+
+def sade(s):
+    s = str(s).replace("\ufeff", "").replace("İ", "i").replace("I", "ı" if re.search("[ğüşıöç]", str(s)) else "i")
+    return re.sub(r"\s*\([^)]*\)\s*$", "", s.lower()).strip()
+
+
+def sutun_bul(basliklar, esle):
+    bul = {}
+    for alan, adlar in SUTUN.items():
+        if alan in esle:
+            if esle[alan] not in basliklar:
+                raise Hata(f"--esle {alan}: '{esle[alan]}' sütunu yok. Sütunlar: {', '.join(basliklar)}")
+            bul[alan] = esle[alan]
+            continue
+        for aday in adlar:
+            uyan = [b for b in basliklar if sade(b) == aday]
+            if uyan:
+                bul[alan] = uyan[0]
+                break
+    eksik = [x for x in ("ad", "harcama", "gosterim") if x not in bul]
+    if eksik:
+        raise Hata(f"Sütun bulunamadı: {', '.join(eksik)}. Sütunlar: {', '.join(basliklar)}\n"
+                   f"Elle eşle: --esle {eksik[0]}=\"Sütun Adı\"")
+    return bul
+
+
+def ondalik_bul(degerler):
+    """Dosyanın ondalık ayracını kesin örneklerden bulur; bulamazsa None."""
+    oy = set()
+    for d in degerler:
+        s = re.sub(r"[^\d.,]", "", d)
+        if "." in s and "," in s:
+            oy.add("." if s.rfind(".") > s.rfind(",") else ",")
+        else:
+            for ayrac, diger in ((".", ","), (",", ".")):
+                if s.count(ayrac) > 1:
+                    oy.add(diger)
+                elif s.count(ayrac) == 1 and (len(s.split(ayrac)[1]) != 3 or s.split(ayrac)[0] in ("", "0")):
+                    oy.add(ayrac)
+    if len(oy) > 1:
+        raise Hata("Sayı biçimi karışık. --ondalik nokta ya da --ondalik virgul yaz.")
+    return oy.pop() if oy else None
+
+
+def sayi(d, ondalik):
+    if isinstance(d, (int, float)) and not isinstance(d, bool):
+        return float(d)
+    s = re.sub(r"[^\d.,-]", "", str(d or ""))
+    if s in ("", "-"):
+        return None
+    if ondalik is None and re.search(r"[.,]", s):
+        raise Hata(f"'{d}' binlik mi ondalık mı belli değil. --ondalik nokta ya da --ondalik virgul yaz.")
+    if ondalik == ",":
+        s = s.replace(".", "").replace(",", ".")
+    else:
+        s = s.replace(",", "")
+    try:
+        return float(s)
+    except ValueError:
+        raise Hata(f"Sayı okunamadı: {d!r}")
+
+
+def bol(a, b, carpan=1):
+    return a / b * carpan if a is not None and b else None
+
+
+def satirlari_oku(yol, esle, ondalik):
+    yol = Path(yol)
+    if yol.suffix.lower() == ".json":
+        ham = oku(yol)
+        ham = ham.get("data", ham) if isinstance(ham, dict) else ham
+        if not isinstance(ham, list) or not all(isinstance(r, dict) for r in ham):
+            raise Hata("JSON, satır listesi olmalı.")
+    else:
+        try:
+            metin = yol.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            raise Hata(f"Dosya yok: {yol}")
+        except UnicodeDecodeError:
+            raise Hata("CSV, UTF-8 olarak kaydedilmeli.")
+        ilk = metin.split("\n", 1)[0]
+        ayrac = max(",;\t", key=ilk.count)
+        ham = list(csv.DictReader(metin.splitlines(), delimiter=ayrac))
+    if not ham:
+        raise Hata("Dosyada satır yok.")
+    basliklar = list(dict.fromkeys(k for r in ham for k in r if k))
+    s = sutun_bul(basliklar, esle)
+    olcu = [x for x in s if x != "ad"]
+    if ondalik is None:
+        ondalik = ondalik_bul([r[s[x]] for r in ham for x in olcu if isinstance(r.get(s[x]), str)])
+    cikti = []
+    for r in ham:
+        if not str(r.get(s["ad"]) or "").strip():
+            continue  # Meta dışa aktarımındaki toplam satırı
+        cikti.append({"ad": str(r[s["ad"]]).strip(), **{x: sayi(r.get(s[x]), ondalik) for x in olcu}})
+    if not cikti:
+        raise Hata("Adı olan satır yok.")
+    return cikti
+
+
+def hesapla(satirlar):
+    toplam = sum(r.get("harcama") or 0 for r in satirlar)
+    for r in satirlar:
+        h, g, t, s = r.get("harcama"), r.get("gosterim"), r.get("tik"), r.get("sonuc")
+        r["ctr"], r["cpc"], r["cpm"] = bol(t, g, 100), bol(h, t), bol(h, g, 1000)
+        r["maliyet"], r["siklik"], r["pay"] = bol(h, s), bol(g, r.get("erisim")), bol(h or 0, toplam, 100)
+        r["not"] = ([] if (g or 0) >= 500 else ["gösterim çok az, yorumlama"]) + \
+                   (["50 sonucun altında, ön bulgu"] if "sonuc" in r and (s or 0) < 50 else [])
+    return toplam
+
+
+def yaz(v, ek=""):
+    if v is None:
+        return "–"
+    s = f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return s + ek
+
+
+def metrik(a):
+    esle = {}
+    for e in a.esle or []:
+        k, _, v = e.partition("=")
+        if k not in SUTUN or not v:
+            raise Hata(f"--esle biçimi alan=Sütun olmalı. Alanlar: {', '.join(SUTUN)}")
+        esle[k] = v
+    r = satirlari_oku(a.dosya, esle, {"nokta": ".", "virgul": ",", None: None}[a.ondalik])
+    toplam = hesapla(r)
+    r.sort(key=lambda x: -(x.get("harcama") or 0))
+    print("| Ad | Harcama | Pay | CTR | CPC | CPM | Sıklık | Sonuç | Sonuç başı | Not |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for x in r:
+        s = x.get("sonuc")
+        print(f"| {x['ad'].replace('|', '/')} | {yaz(x.get('harcama'))} | {yaz(x['pay'], '%')} | {yaz(x['ctr'], '%')} | "
+              f"{yaz(x['cpc'])} | {yaz(x['cpm'])} | {yaz(x['siklik'])} | {'–' if s is None else f'{s:.0f}'} | "
+              f"{yaz(x['maliyet'])} | {'; '.join(x['not'])} |")
+    ts = sum(x.get("sonuc") or 0 for x in r)
+    genel = bol(toplam, ts)
+    print(f"\nToplam harcama {yaz(toplam)}, sonuç {ts:.0f}, sonuç başı {yaz(genel)}.")
+    ctr = [x["ctr"] for x in r if x["ctr"] is not None and (x.get("gosterim") or 0) >= 500]
+    if len(ctr) > 1:
+        print(f"Bu dosyanın CTR ortancası {yaz(statistics.median(ctr), '%')}; sabit sektör sayısıyla kıyaslama.")
+    if a.hedef_maliyet:
+        if genel is None:
+            print("Hedefle kıyaslanamadı: sonuç yok.")
+        else:
+            print(f"Hedef {yaz(a.hedef_maliyet)}: genel maliyet hedefin {yaz(abs(genel / a.hedef_maliyet - 1) * 100, '%')} "
+                  f"{'üstünde' if genel > a.hedef_maliyet else 'altında'}.")
+    print("CTR ve CPC bağlantı tıklamasına göredir. Satırların sonuç türü aynı değilse toplam yanıltır.")
+    print("Ortalama maliyeti yüksek satır tek başına kapatma nedeni değildir.")
+
+
+# ---------- plan ----------
+
+def plan_denetle(kart, p):
+    """(hatalar, uyarılar)"""
+    h, u = [], []
+    eks = kart_eksikleri(kart)
+    if eks:
+        h.append("Müşteri kartı eksik: " + ", ".join(eks))
+    hedef, opt = p.get("hedef"), p.get("optimizasyon")
+    if hedef not in HEDEFLER:
+        h.append(f"hedef geçersiz: {hedef}. Seçenekler: {', '.join(HEDEFLER)}")
+    elif opt not in HEDEFLER[hedef].split():
+        h.append(f"{hedef} için optimizasyon geçersiz: {opt}. Seçenekler: {', '.join(HEDEFLER[hedef].split())}")
+    if opt in PIKSEL_ISTER and not kart.get("piksel_var"):
+        h.append(f"{opt} piksel ister, kartta piksel_var işaretli değil.")
+    if p.get("durum") != "PAUSED":
+        h.append("durum PAUSED olmalı.")
+    b = p.get("butce") or {}
+    g, n = b.get("gunluk"), b.get("gun_sayisi")
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in (g, n)):
+        h.append("butce.gunluk ve butce.gun_sayisi sıfırdan büyük sayı olmalı.")
+    else:
+        if g * n > (kart.get("aylik_butce") or 0):
+            h.append(f"Bütçe aşımı: {g} × {n} = {yaz(g * n)}, kart sınırı {yaz(kart.get('aylik_butce') or 0)}.")
+        bek = b.get("beklenen_sonuc_maliyeti")
+        if not bek or bek <= 0:
+            u.append("beklenen_sonuc_maliyeti yok; bütçenin yetip yetmediği hesaplanamadı.")
+        elif g * 7 / bek < 50:
+            u.append(f"Haftada yaklaşık {g * 7 / bek:.0f} sonuç bekleniyor; öğrenme için genelde 50 civarı gerekir. "
+                     "Kitle ve seti bölme, sonucu ön bulgu say.")
+    if b.get("para_birimi") != kart.get("para_birimi"):
+        h.append(f"Para birimi uyuşmuyor: plan {b.get('para_birimi')}, kart {kart.get('para_birimi')}.")
+    kitle = p.get("kitle") or {}
+    if not kitle.get("kim") or not kitle.get("bolge"):
+        h.append("kitle.kim ve kitle.bolge dolu olmalı.")
+    if kitle.get("guven") not in ("veri", "kismen", "varsayim"):
+        h.append("kitle.guven: veri, kismen ya da varsayim olmalı.")
+    if p.get("ozel_kategori") is None:
+        h.append("ozel_kategori belirtilmeli (konut, iş, kredi, siyaset yoksa \"yok\").")
+    kr = p.get("kreatifler") or []
+    if len(kr) != 3:
+        h.append(f"3 kreatif olmalı, {len(kr)} var.")
+    acilar = [str(k.get("aci") or "").strip().lower() for k in kr]
+    if len(set(acilar)) != len(acilar):
+        h.append("Kreatif açıları birbirinden farklı olmalı.")
+    for i, k in enumerate(kr, 1):
+        for alan in ("aci", "kanca", "ilk_kare", "metin", "baslik", "cta", "kanit"):
+            if not str(k.get(alan) or "").strip():
+                h.append(f"Kreatif {i}: {alan} boş.")
+        if len(str(k.get("kanca") or "").split()) > 10:
+            h.append(f"Kreatif {i}: kanca 10 kelimeyi geçiyor.")
+        for alan in ("kanca", "metin", "baslik"):
+            m = VAAT.search(str(k.get(alan) or ""))
+            if m:
+                u.append(f"Kreatif {i} {alan}: \"{m.group(0)}\" kanıt ve reklam kuralı açısından riskli.")
+            for soz in kart.get("yasak_soz") or []:
+                if kucuk(soz) in kucuk(k.get(alan) or ""):
+                    h.append(f"Kreatif {i} {alan}: kartta yasak olan söz geçiyor: {soz}")
+    t = p.get("test") or {}
+    for alan in ("degisken", "olcu", "sure_gun", "devam_olcutu", "durdurma_olcutu"):
+        if not t.get(alan):
+            h.append(f"test.{alan} boş.")
+    if isinstance(t.get("degisken"), list):
+        h.append("Testte tek değişken olur.")
+    return h, u
+
+
+def plan_kontrol(a):
+    kart = oku(klasor(a.musteri) / "musteri.json")
+    h, u = plan_denetle(kart, oku(a.plan))
+    for x in h:
+        print("HATA  ", x)
+    for x in u:
+        print("UYARI ", x)
+    print("KALDI" if h else "GEÇTİ (Meta'da kurmadan önce kullanıcı onayı gerekir)")
+    return 1 if h else 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog="reklam", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    alt = p.add_subparsers(dest="komut", required=True, metavar="komut")
+    s = alt.add_parser("yeni"); s.add_argument("ad"); s.set_defaults(f=yeni)
+    s = alt.add_parser("durum"); s.add_argument("musteri", nargs="?"); s.set_defaults(f=durum)
+    s = alt.add_parser("fark"); s.add_argument("musteri"); s.set_defaults(f=fark)
+    s = alt.add_parser("metrik"); s.add_argument("dosya"); s.set_defaults(f=metrik)
+    s.add_argument("--hedef-maliyet", type=float)
+    s.add_argument("--ondalik", choices=("nokta", "virgul"))
+    s.add_argument("--esle", action="append", metavar="alan=Sütun")
+    s = alt.add_parser("plan-kontrol"); s.add_argument("musteri"); s.add_argument("plan"); s.set_defaults(f=plan_kontrol)
+    a = p.parse_args()
+    try:
+        return a.f(a) or 0
+    except Hata as e:
+        print(f"HATA: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

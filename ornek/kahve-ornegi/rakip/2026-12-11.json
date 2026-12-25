@@ -1,0 +1,65 @@
+{
+  "tarih": "2026-12-11",
+  "ulke": "TR",
+  "kaynak": "elle",
+  "sayfalar": [
+    {
+      "page_id": "ornek-1",
+      "ad": "Örnek Kavurma",
+      "tam_liste": true,
+      "reklamlar": [
+        {
+          "id": "k1",
+          "baslangic": "2026-10-20",
+          "bicim": "video",
+          "aci": "ürün",
+          "kanca": "Çekirdeği sabah kavurduk",
+          "teklif": "",
+          "cta": "Mesaj gönder",
+          "acilis": "",
+          "baglanti": ""
+        },
+        {
+          "id": "k2",
+          "baslangic": "2026-12-02",
+          "bicim": "görsel",
+          "aci": "indirim",
+          "kanca": "Bugün yüzde yirmi indirim",
+          "teklif": "%20",
+          "cta": "Mesaj gönder",
+          "acilis": "",
+          "baglanti": ""
+        }
+      ]
+    },
+    {
+      "page_id": "ornek-2",
+      "ad": "Örnek Tatlıcı",
+      "tam_liste": true,
+      "reklamlar": [
+        {
+          "id": "t1",
+          "baslangic": "2026-11-28",
+          "bicim": "dönen",
+          "aci": "ürün",
+          "kanca": "Üç tatlı tek tabak",
+          "teklif": "",
+          "cta": "Mesaj gönder",
+          "acilis": "",
+          "baglanti": ""
+        },
+        {
+          "id": "t2",
+          "baslangic": "2026-12-05",
+          "bicim": "görsel",
+          "aci": "indirim",
+          "kanca": "Hafta sonu ikinci tabak yarı fiyat",
+          "teklif": "%50",
+          "cta": "Mesaj gönder",
+          "acilis": "",
+          "baglanti": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "ad": "",
+  "hedef": "OUTCOME_ENGAGEMENT",
+  "optimizasyon": "CONVERSATIONS",
+  "durum": "PAUSED",
+  "ozel_kategori": null,
+  "butce": { "gunluk": 0, "gun_sayisi": 0, "para_birimi": "TRY", "beklenen_sonuc_maliyeti": null },
+  "kitle": { "kim": "", "bolge": "", "yas": "", "haric": "", "guven": "" },
+  "kreatifler": [
+    { "aci": "", "kanca": "", "ilk_kare": "", "metin": "", "baslik": "", "cta": "", "kanit": "", "dayanak": "" }
+  ],
+  "test": { "degisken": "", "olcu": "", "sure_gun": 0, "devam_olcutu": "", "durdurma_olcutu": "" }
+}

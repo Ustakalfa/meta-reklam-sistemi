@@ -1,0 +1,15 @@
+{
+  "tarih": "YYYY-AA-GG",
+  "ulke": "TR",
+  "kaynak": "ads_library_search",
+  "sayfalar": [
+    {
+      "page_id": "",
+      "ad": "",
+      "tam_liste": false,
+      "reklamlar": [
+        { "id": "", "baslangic": "YYYY-AA-GG", "bicim": "", "aci": "", "kanca": "", "teklif": "", "cta": "", "acilis": "", "baglanti": "" }
+      ]
+    }
+  ]
+}

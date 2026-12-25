@@ -1,0 +1,31 @@
+{
+  "ad": "Kahve Örneği (kurgusal)",
+  "is_sonucu": "Hafta içi 14.00–17.00 arası masa için mesaj",
+  "teklif": "Hafta içi öğleden sonra ikinci kahve bizden",
+  "ulke": "TR",
+  "bolge": "Örnek mahalle, 3 km çevre",
+  "para_birimi": "TRY",
+  "aylik_butce": 9000,
+  "ortalama_getiri": 320,
+  "kar_payi_yuzde": 60,
+  "hedef_sonuc_maliyeti": 40,
+  "piksel_var": false,
+  "reklam_hesabi_adi": "",
+  "marka_dili": "Sade, sıcak, kısa",
+  "yasak_soz": [
+    "en iyi",
+    "garanti"
+  ],
+  "rakipler": [
+    {
+      "ad": "Örnek Kavurma",
+      "page_id": "ornek-1",
+      "tur": "doğrudan"
+    },
+    {
+      "ad": "Örnek Tatlıcı",
+      "page_id": "ornek-2",
+      "tur": "aynı müşteri"
+    }
+  ]
+}

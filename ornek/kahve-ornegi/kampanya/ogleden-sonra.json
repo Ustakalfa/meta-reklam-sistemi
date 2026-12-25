@@ -1,0 +1,59 @@
+{
+  "ad": "Öğleden sonra masası",
+  "hedef": "OUTCOME_ENGAGEMENT",
+  "optimizasyon": "CONVERSATIONS",
+  "durum": "PAUSED",
+  "ozel_kategori": "yok",
+  "butce": {
+    "gunluk": 300,
+    "gun_sayisi": 14,
+    "para_birimi": "TRY",
+    "beklenen_sonuc_maliyeti": 40
+  },
+  "kitle": {
+    "kim": "Yakında çalışan, öğleden sonra mola yeri arayanlar",
+    "bolge": "3 km çevre",
+    "yas": "24-45",
+    "haric": "",
+    "guven": "varsayim"
+  },
+  "kreatifler": [
+    {
+      "aci": "sessiz masa",
+      "kanca": "Saat üç. Ofisten kaçacak yer lazım.",
+      "ilk_kare": "El, laptop kapağını hızla kapatıyor",
+      "metin": "Hafta içi 14.00–17.00 arası sakiniz. Masan için mesaj at.",
+      "baslik": "Öğleden sonra masan hazır",
+      "cta": "Mesaj gönder",
+      "kanit": "Kasa kaydı: 14.00–17.00 en sakin saat",
+      "dayanak": "Rakip k3 aynı ihtiyaca yeni girdi"
+    },
+    {
+      "aci": "teklif",
+      "kanca": "İkinci kahve bizden.",
+      "ilk_kare": "İkinci fincan masaya konuyor, köpük taşıyor",
+      "metin": "Hafta içi öğleden sonra gelen iki kişiye ikinci kahve bizden.",
+      "baslik": "İki kişi, tek hesap",
+      "cta": "Mesaj gönder",
+      "kanit": "İşletmenin onayladığı teklif",
+      "dayanak": "Rakipler yüzde indirimi konuşuyor, biz birlikte gelmeyi"
+    },
+    {
+      "aci": "insan",
+      "kanca": "Siparişini söylemeden hazırlıyor.",
+      "ilk_kare": "Barista fincanı kapıdan giren müşteriye uzatıyor",
+      "metin": "Üçüncü gelişinde ne içtiğini biliyoruz. Tanışmaya gel.",
+      "baslik": "Adını bilen kahveci",
+      "cta": "Mesaj gönder",
+      "kanit": "Çekimde gerçek çalışan ve müşteri",
+      "dayanak": "Rakiplerde insan odaklı reklam görülmedi"
+    }
+  ],
+  "test": {
+    "degisken": "kreatif açısı",
+    "olcu": "mesaj başı maliyet",
+    "sure_gun": 14,
+    "devam_olcutu": "En az 15 mesaj ve mesaj başı 40 TL altı",
+    "durdurma_olcutu": "600 TL harcamada hiç mesaj yok"
+  }
+}
